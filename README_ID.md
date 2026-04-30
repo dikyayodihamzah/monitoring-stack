@@ -2,7 +2,7 @@
 
 ## Gambaran Umum Proyek
 
-Repository ini berisi monitoring stack tingkat produksi untuk platform K24Klik Order API. Stack ini menyediakan observabilitas menyeluruh mulai dari metrik tingkat host hingga tingkat container, notifikasi alert secara proaktif, dan dashboard Grafana yang sudah dikonfigurasi otomatis — semuanya dapat dijalankan hanya dengan satu perintah `docker compose up -d`.
+Repository ini berisi monitoring stack tingkat produksi untuk platform K24Klik Order API. Stack ini menyediakan observabilitas menyeluruh mulai dari metrik tingkat host hingga tingkat container, notifikasi alert secara proaktif, dan dashboard Grafana yang sudah dikonfigurasi otomatis: semuanya dapat dijalankan hanya dengan satu perintah `docker compose up -d`.
 
 **Layanan yang dipantau:**
 
