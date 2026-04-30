@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: "K24Klik Dashboards"
+    orgId: 1
+    folder: "K24Klik"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

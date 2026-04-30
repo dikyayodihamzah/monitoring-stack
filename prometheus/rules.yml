@@ -1,0 +1,188 @@
+groups:
+
+  # ─────────────────────────────────────────────
+  # RECORDING RULES (BONUS)
+  # Pre-computed metrics to reduce query load
+  # ─────────────────────────────────────────────
+  - name: k24klik_recording_rules
+    interval: 15s
+    rules:
+
+      # Average CPU usage across all cores over 5 minutes
+      - record: k24klik:cpu_usage:avg5m
+        expr: |
+          100 - (
+            avg by(instance) (
+              rate(node_cpu_seconds_total{mode="idle"}[5m])
+            ) * 100
+          )
+
+      # Memory usage as percentage of total host memory
+      - record: k24klik:memory_usage:pct
+        expr: |
+          (
+            1 - (
+              node_memory_MemAvailable_bytes /
+              node_memory_MemTotal_bytes
+            )
+          ) * 100
+
+  # ─────────────────────────────────────────────
+  # HOST-LEVEL ALERTS
+  # ─────────────────────────────────────────────
+  - name: k24klik_host_alerts
+    rules:
+
+      # Alert 1: High CPU Usage (warning)
+      - alert: HighCPUUsage
+        expr: |
+          100 - (
+            avg by(instance) (
+              rate(node_cpu_seconds_total{mode="idle"}[5m])
+            ) * 100
+          ) > 80
+        for: 2m
+        labels:
+          severity: warning
+          app: k24klik
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: >
+            K24Klik host {{ $labels.instance }} has sustained CPU usage above 80%
+            for more than 2 minutes. Current value: {{ $value | printf "%.2f" }}%.
+            This may impact Order Service and Drug Service response times.
+            Investigate running containers with high CPU via cAdvisor.
+
+      # Alert 2: Critical CPU Usage
+      - alert: CriticalCPUUsage
+        expr: |
+          100 - (
+            avg by(instance) (
+              rate(node_cpu_seconds_total{mode="idle"}[5m])
+            ) * 100
+          ) > 95
+        for: 1m
+        labels:
+          severity: critical
+          app: k24klik
+        annotations:
+          summary: "CRITICAL CPU usage on {{ $labels.instance }}"
+          description: >
+            K24Klik host {{ $labels.instance }} CPU usage is above 95% for over 1 minute.
+            Current value: {{ $value | printf "%.2f" }}%.
+            IMMEDIATE ACTION REQUIRED. The system is likely under severe load.
+            All K24Klik services (API Gateway, Order Service, Drug Service) may be degraded.
+
+      # Alert 3: High Memory Usage
+      - alert: HighMemoryUsage
+        expr: |
+          (
+            1 - (
+              node_memory_MemAvailable_bytes /
+              node_memory_MemTotal_bytes
+            )
+          ) * 100 > 85
+        for: 2m
+        labels:
+          severity: warning
+          app: k24klik
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: >
+            K24Klik host {{ $labels.instance }} memory usage exceeds 85% for 2+ minutes.
+            Current value: {{ $value | printf "%.2f" }}%.
+            PostgreSQL and Redis are memory-intensive. Check if Drug Service cache or
+            Order Service query volume is causing memory pressure.
+
+      # Alert 4: Disk Space Low
+      - alert: DiskSpaceLow
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/", fstype!="tmpfs"} /
+            node_filesystem_size_bytes{mountpoint="/", fstype!="tmpfs"}
+          ) * 100 < 20
+        for: 5m
+        labels:
+          severity: warning
+          app: k24klik
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: >
+            Available disk space on {{ $labels.instance }} (mount: /) is below 20%.
+            Current available: {{ $value | printf "%.2f" }}%.
+            Prometheus TSDB and Docker container logs may fill the disk.
+            Prune unused Docker images and check Prometheus retention settings.
+
+  # ─────────────────────────────────────────────
+  # CONTAINER-LEVEL ALERTS
+  # ─────────────────────────────────────────────
+  - name: k24klik_container_alerts
+    rules:
+
+      # Alert 5: Container Down
+      - alert: ContainerDown
+        expr: |
+          absent(container_last_seen{name!=""}) or
+          (time() - container_last_seen{name!=""}) > 60
+        for: 1m
+        labels:
+          severity: critical
+          app: k24klik
+        annotations:
+          summary: "Container {{ $labels.name }} is down"
+          description: >
+            Container {{ $labels.name }} has not been detected for more than 60 seconds.
+            If this is a K24Klik service (api-gateway, order-service, drug-service, worker),
+            orders and drug catalog may be unavailable. Check with: docker ps -a.
+
+      # Alert 6: Container High Memory
+      - alert: ContainerHighMemory
+        expr: |
+          (
+            container_memory_usage_bytes{name!="", name!~".*_exporter"}
+            / on() group_left()
+            node_memory_MemTotal_bytes
+          ) * 100 > 85
+        for: 3m
+        labels:
+          severity: warning
+          app: k24klik
+        annotations:
+          summary: "Container {{ $labels.name }} consuming high memory"
+          description: >
+            Container {{ $labels.name }} is using more than 85% of total host memory
+            for 3+ minutes. Current usage: {{ $value | printf "%.2f" }}%.
+            This is unusual for a single container. Check for memory leaks in the service.
+
+      # Alert 7: Target Down
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          app: k24klik
+        annotations:
+          summary: "Prometheus scrape target {{ $labels.job }} is down"
+          description: >
+            Prometheus cannot scrape target {{ $labels.job }} on instance {{ $labels.instance }}.
+            This means monitoring data for this service is missing.
+            Check if the exporter container is running and reachable on the monitoring network.
+
+      # Alert 8: High Container CPU
+      - alert: HighContainerCPU
+        expr: |
+          (
+            rate(container_cpu_usage_seconds_total{name!="", name!~".*_exporter"}[5m])
+            * 100
+          ) > 70
+        for: 5m
+        labels:
+          severity: warning
+          app: k24klik
+        annotations:
+          summary: "Container {{ $labels.name }} has sustained high CPU"
+          description: >
+            Container {{ $labels.name }} has been using more than 70% CPU for 5+ minutes.
+            Current: {{ $value | printf "%.2f" }}%.
+            Drug Service is the highest-traffic service during peak hours. If this alert
+            fires for drug-service, consider horizontal scaling or caching optimisation.
